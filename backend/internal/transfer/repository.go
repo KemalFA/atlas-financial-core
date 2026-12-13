@@ -20,10 +20,13 @@ type DataRepository struct {
 	db *pgxpool.Pool
 }
 
+//constructor
 func NewRepository(pool *pgxpool.Pool) *DataRepository {
 	return &DataRepository{db: pool}
 }
 
+
+//find idempotency key
 func (r *DataRepository) FindByIdempotencyKey(ctx context.Context, transfer Transfer) (Transfer, error) {
 	query := `SELECT id, account_sender_id, account_receiver_id, amount, purpose, idempotency_key, created_at FROM transfers WHERE idempotency_key = $1`
 	rows, err := r.db.Query(ctx, query, transfer.IdempotencyKey)
@@ -62,16 +65,19 @@ func (r *DataRepository) ExecuteTransfer(ctx context.Context, transfer Transfer)
 		return Transfer{}, fmt.Errorf("failed to query %w", err)
 	}
 
+	//collect the locked data
 	dataTx, err := pgx.CollectRows(rows, pgx.RowToStructByName[account.Account])
 
 	if err != nil {
 		return Transfer{}, fmt.Errorf("db error %w", err)
 	}
 
+	//checking of the dataTx length
 	if len(dataTx) != 2 {
 		return Transfer{}, ErrAccountNotFound
 	}
 
+	//looping over the array to read data
 	for _, validate := range dataTx {
 		if validate.ID == transfer.AccountSenderID {
 			senderCurrencies = validate.Currency
