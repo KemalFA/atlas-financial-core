@@ -12,13 +12,14 @@ import (
 )
 
 var (
-	ErrOwnerName          = errors.New("Name Cant Be Empty")
-	ErrInvalidCurrencies  = errors.New("Currencies is not Valid")
-	ErrEmptyCurrencies    = errors.New("Currency Cant Be Empty")
-	ErrInitialDeposit     = errors.New("Minimum Deposit Must Be Rp100.000")
-	ErrEmptyAccountNumber = errors.New("Account Number Cant Be Empty")
-	ErrNotIDR             = errors.New("Currencies Available is Only IDR")
-	ErrAccountNotFound    = errors.New("account not found")
+	ErrOwnerName              = errors.New("Name Cant Be Empty")
+	ErrInvalidCurrencies      = errors.New("Currencies is not Valid")
+	ErrEmptyCurrencies        = errors.New("Currency Cant Be Empty")
+	ErrInitialDeposit         = errors.New("Minimum Deposit Must Be Rp100.000")
+	ErrEmptyAccountNumber     = errors.New("Account Number Cant Be Empty")
+	ErrNotIDR                 = errors.New("Currencies Available is Only IDR")
+	ErrAccountNotFound        = errors.New("account not found")
+	ErrDuplicateAccountNumber = errors.New("duplicate account number")
 )
 
 type InputCreateAccount struct {
@@ -59,7 +60,6 @@ func GenerateAccountNumber() (string, error) {
 
 // Create Account Service
 func (s *Service) CreateAccount(ctx context.Context, input InputCreateAccount) (Account, error) {
-	var err error
 	trimmedOwnerName := strings.TrimSpace(input.OwnerName)
 	input.OwnerName = trimmedOwnerName
 
@@ -86,24 +86,29 @@ func (s *Service) CreateAccount(ctx context.Context, input InputCreateAccount) (
 		return Account{}, ErrInitialDeposit
 	}
 
-	accNum, err := GenerateAccountNumber()
-	if err != nil {
-		return Account{}, err
-	}
+	for i := 0; i < 3; i++ {
+		accNum, err := GenerateAccountNumber()
+		if err != nil {
+			return Account{}, err
+		}
 
-	newAccount := Account{
-		AccountNumber: accNum,
-		OwnerName:     trimmedOwnerName,
-		Currency:      fixedCurrencies,
-		Balance:       input.InitialDeposit,
-	}
+		newAccount := Account{
+			AccountNumber: accNum,
+			OwnerName:     trimmedOwnerName,
+			Currency:      fixedCurrencies,
+			Balance:       input.InitialDeposit,
+		}
 
-	create, err := s.repo.CreateAccount(ctx, newAccount)
-	if err != nil {
+		create, err := s.repo.CreateAccount(ctx, newAccount)
+		if err == nil {
+			return create, nil
+		}
+		if errors.Is(err, ErrDuplicateAccountNumber) {
+			continue
+		}
 		return Account{}, fmt.Errorf("failed to create account: %w", err)
 	}
-
-	return create, nil
+	return Account{}, ErrDuplicateAccountNumber
 }
 
 // FInd by Account Number Service

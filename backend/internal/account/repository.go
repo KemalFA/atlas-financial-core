@@ -6,9 +6,9 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
-
 
 type Repository interface {
 	CreateAccount(ctx context.Context, account Account) (Account, error)
@@ -26,17 +26,23 @@ func NewRepository(pool *pgxpool.Pool) *DataRepository {
 
 // repository to create an account
 func (r *DataRepository) CreateAccount(ctx context.Context, account Account) (Account, error) {
+	var pgErr *pgconn.PgError
 	query := `INSERT INTO accounts (account_number, owner_name, currency, balance) VALUES ($1, $2, $3, $4) RETURNING id, account_number, owner_name, currency, balance, created_at, updated_at`
 	rows, err := r.db.Query(ctx, query, account.AccountNumber, account.OwnerName, account.Currency, account.Balance)
 	if err != nil {
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "accounts_account_number_key" {
+			return Account{}, ErrDuplicateAccountNumber
+		}
 		return Account{}, fmt.Errorf("unable to insert account: %w", err)
 	}
 
 	data, err := pgx.CollectOneRow(rows, pgx.RowToStructByName[Account])
 	if err != nil {
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "accounts_account_number_key" {
+			return Account{}, ErrDuplicateAccountNumber
+		}
 		return Account{}, fmt.Errorf("unable to scan account: %w", err)
 	}
-
 	return data, nil
 }
 
