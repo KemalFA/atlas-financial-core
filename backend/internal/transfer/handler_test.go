@@ -19,8 +19,8 @@ func TestExecuteTransferHandler_Happy(t *testing.T) {
 	dataDummy := FakeRepository{
 		findErr: pgx.ErrNoRows,
 		transferSent: Transfer{
-			AccountSenderID:   "sender-1",
-			AccountReceiverID: "receiver-1",
+			AccountSenderID:   testSenderID,
+			AccountReceiverID: testReceiverID,
 			Amount:            50000,
 			Purpose:           "payment",
 			IdempotencyKey:    "idem-key-1",
@@ -29,8 +29,8 @@ func TestExecuteTransferHandler_Happy(t *testing.T) {
 	}
 
 	inputTransfer := Transfer{
-		AccountSenderID:   "sender-1",
-		AccountReceiverID: "receiver-1",
+		AccountSenderID:   testSenderID,
+		AccountReceiverID: testReceiverID,
 		Amount:            50000,
 		Purpose:           "payment",
 	}
@@ -142,8 +142,8 @@ func TestExecuteTransferHandler_ValidationError(t *testing.T) {
 			name:           "missing idempotency key",
 			idempotencyKey: "",
 			input: Transfer{
-				AccountSenderID:   "sender-1",
-				AccountReceiverID: "receiver-1",
+				AccountSenderID:   testSenderID,
+				AccountReceiverID: testReceiverID,
 				Amount:            50000,
 				Purpose:           "payment",
 			},
@@ -154,8 +154,8 @@ func TestExecuteTransferHandler_ValidationError(t *testing.T) {
 			name:           "self transfer",
 			idempotencyKey: "idem-key-1",
 			input: Transfer{
-				AccountSenderID:   "sender-1",
-				AccountReceiverID: "sender-1",
+				AccountSenderID:   testSenderID,
+				AccountReceiverID: testSenderID,
 				Amount:            50000,
 				Purpose:           "payment",
 			},
@@ -166,13 +166,37 @@ func TestExecuteTransferHandler_ValidationError(t *testing.T) {
 			name:           "invalid amount",
 			idempotencyKey: "idem-key-1",
 			input: Transfer{
-				AccountSenderID:   "sender-1",
-				AccountReceiverID: "receiver-1",
+				AccountSenderID:   testSenderID,
+				AccountReceiverID: testReceiverID,
 				Amount:            0,
 				Purpose:           "payment",
 			},
 			repo:    FakeRepository{},
 			wantMsg: ErrInvalidAmount.Error(),
+		},
+		{
+			name:           "invalid sender uuid",
+			idempotencyKey: "idem-key-1",
+			input: Transfer{
+				AccountSenderID:   "bad-uuid",
+				AccountReceiverID: testReceiverID,
+				Amount:            50000,
+				Purpose:           "payment",
+			},
+			repo:    FakeRepository{},
+			wantMsg: ErrInvalidUUID.Error(),
+		},
+		{
+			name:           "empty purpose",
+			idempotencyKey: "idem-key-1",
+			input: Transfer{
+				AccountSenderID:   testSenderID,
+				AccountReceiverID: testReceiverID,
+				Amount:            50000,
+				Purpose:           "   ",
+			},
+			repo:    FakeRepository{},
+			wantMsg: ErrInvalidPurpose.Error(),
 		},
 	}
 
@@ -232,8 +256,8 @@ func TestExecuteTransferHandler_AccountNotFound(t *testing.T) {
 	}
 
 	inputTransfer := Transfer{
-		AccountSenderID:   "sender-1",
-		AccountReceiverID: "receiver-missing",
+		AccountSenderID:   testSenderID,
+		AccountReceiverID: "55555555-5555-4555-8555-555555555555",
 		Amount:            50000,
 		Purpose:           "payment",
 	}
@@ -289,8 +313,8 @@ func TestExecuteTransferHandler_Conflict(t *testing.T) {
 	dataDummy := FakeRepository{
 		transferSent: Transfer{
 			ID:                "existing-transfer-id",
-			AccountSenderID:   "sender-1",
-			AccountReceiverID: "receiver-1",
+			AccountSenderID:   testSenderID,
+			AccountReceiverID: testReceiverID,
 			Amount:            50000,
 			Purpose:           "payment",
 			IdempotencyKey:    "idem-key-1",
@@ -299,8 +323,8 @@ func TestExecuteTransferHandler_Conflict(t *testing.T) {
 	}
 
 	inputTransfer := Transfer{
-		AccountSenderID:   "sender-1",
-		AccountReceiverID: "receiver-1",
+		AccountSenderID:   testSenderID,
+		AccountReceiverID: testReceiverID,
 		Amount:            99000,
 		Purpose:           "payment",
 	}
@@ -364,8 +388,8 @@ func TestExecuteTransferHandler_InternalServerError(t *testing.T) {
 	}
 
 	inputTransfer := Transfer{
-		AccountSenderID:   "sender-1",
-		AccountReceiverID: "receiver-1",
+		AccountSenderID:   testSenderID,
+		AccountReceiverID: testReceiverID,
 		Amount:            50000,
 		Purpose:           "payment",
 	}
@@ -414,5 +438,48 @@ func TestExecuteTransferHandler_InternalServerError(t *testing.T) {
 
 	if !dataDummy.executeCalled {
 		t.Errorf("expected repository ExecuteTransfer to be called")
+	}
+}
+
+func TestExecuteTransferHandler_BalanceOverflow(t *testing.T) {
+	dataDummy := FakeRepository{
+		findErr:    pgx.ErrNoRows,
+		executeErr: ErrBalanceOverflow,
+	}
+
+	inputTransfer := Transfer{
+		AccountSenderID:   testSenderID,
+		AccountReceiverID: testReceiverID,
+		Amount:            50000,
+		Purpose:           "payment",
+	}
+
+	b, err := json.Marshal(inputTransfer)
+	if err != nil {
+		t.Fatalf("failed to serialize JSON: %v", err)
+	}
+
+	r := httptest.NewRequest(http.MethodPost, "/transfers", bytes.NewBuffer(b))
+	r.Header.Set("Idempotency-Key", "idem-key-1")
+	w := httptest.NewRecorder()
+
+	serviceTest := NewService(&dataDummy)
+	handlerTest := NewHandler(serviceTest)
+
+	handlerTest.ExecuteTransfer(w, r)
+	res := w.Result()
+	defer res.Body.Close()
+
+	if res.StatusCode != http.StatusConflict {
+		t.Errorf("expected: %v, got: %v", http.StatusConflict, res.StatusCode)
+	}
+
+	var errResp response.ErrorResponse
+	if err := json.NewDecoder(res.Body).Decode(&errResp); err != nil {
+		t.Fatalf("failed to decode error response: %v", err)
+	}
+
+	if errResp.Error.Code != "CONFLICT_ERROR" {
+		t.Errorf("expected error code CONFLICT_ERROR, got %s", errResp.Error.Code)
 	}
 }

@@ -8,10 +8,12 @@ import (
 )
 
 type FakeRepository struct {
-	createCalled    bool
-	accountReceived Account
-	accountSent     Account
-	createErr       error
+	createCalled      bool
+	createCallCount   int
+	accountReceived   Account
+	accountSent       Account
+	createErr         error
+	createErrSequence []error
 
 	//Find By Account Number Properties
 	findCalled            bool
@@ -26,12 +28,27 @@ type FakeRepository struct {
 
 func (f *FakeRepository) CreateAccount(ctx context.Context, account Account) (Account, error) {
 	f.createCalled = true
+	callIdx := f.createCallCount
+	f.createCallCount++
 	f.accountReceived = account
+
+	if callIdx < len(f.createErrSequence) {
+		if f.createErrSequence[callIdx] != nil {
+			return Account{}, f.createErrSequence[callIdx]
+		}
+		f.accountSent.ID = "fake-id"
+		f.accountSent.AccountNumber = f.accountReceived.AccountNumber
+		return f.accountSent, nil
+	}
+
+	if f.createErr != nil {
+		return Account{}, f.createErr
+	}
 
 	f.accountSent.ID = "fake-id"
 	f.accountSent.AccountNumber = f.accountReceived.AccountNumber
 
-	return f.accountSent, f.createErr
+	return f.accountSent, nil
 }
 
 func (f *FakeRepository) FindByAccountNumber(ctx context.Context, accountNumber string) (Account, error) {
@@ -469,5 +486,82 @@ func TestListAccounts_RepositoryError(t *testing.T) {
 	}
 	if dataDummy.listCalled != true {
 		t.Errorf("list expected called true")
+	}
+}
+
+func TestCreateAccountService_RetryOnDuplicateSuccess(t *testing.T) {
+	dataDummy := FakeRepository{
+		createErrSequence: []error{ErrDuplicateAccountNumber, nil},
+		accountSent: Account{
+			OwnerName: "Test",
+			Currency:  "IDR",
+			Balance:   150000,
+			CreatedAt: time.Now(),
+		},
+	}
+
+	serviceTest := NewService(&dataDummy)
+	inputTestAccount := InputCreateAccount{
+		OwnerName:      "Test",
+		Currency:       "IDR",
+		InitialDeposit: 150000,
+	}
+
+	data, err := serviceTest.CreateAccount(context.Background(), inputTestAccount)
+	if err != nil {
+		t.Fatalf("CreateAccount() unexpected error = %v", err)
+	}
+
+	if dataDummy.createCallCount != 2 {
+		t.Errorf("CreateAccount call count = %d, want 2", dataDummy.createCallCount)
+	}
+
+	if data.ID != "fake-id" {
+		t.Errorf("returned ID = %q, want %q", data.ID, "fake-id")
+	}
+}
+
+func TestCreateAccountService_RetryExhausted(t *testing.T) {
+	dataDummy := FakeRepository{
+		createErr: ErrDuplicateAccountNumber,
+	}
+
+	serviceTest := NewService(&dataDummy)
+	inputTestAccount := InputCreateAccount{
+		OwnerName:      "Test",
+		Currency:       "IDR",
+		InitialDeposit: 150000,
+	}
+
+	_, err := serviceTest.CreateAccount(context.Background(), inputTestAccount)
+	if !errors.Is(err, ErrDuplicateAccountNumber) {
+		t.Errorf("CreateAccount() error = %v, want %v", err, ErrDuplicateAccountNumber)
+	}
+
+	if dataDummy.createCallCount != 3 {
+		t.Errorf("CreateAccount call count = %d, want 3", dataDummy.createCallCount)
+	}
+}
+
+func TestCreateAccountService_RetryStopsOnNonDuplicateError(t *testing.T) {
+	errDB := errors.New("connection lost")
+	dataDummy := FakeRepository{
+		createErrSequence: []error{ErrDuplicateAccountNumber, errDB},
+	}
+
+	serviceTest := NewService(&dataDummy)
+	inputTestAccount := InputCreateAccount{
+		OwnerName:      "Test",
+		Currency:       "IDR",
+		InitialDeposit: 150000,
+	}
+
+	_, err := serviceTest.CreateAccount(context.Background(), inputTestAccount)
+	if !errors.Is(err, errDB) {
+		t.Errorf("CreateAccount() error = %v, want %v", err, errDB)
+	}
+
+	if dataDummy.createCallCount != 2 {
+		t.Errorf("CreateAccount call count = %d, want 2 (should stop on non-duplicate error)", dataDummy.createCallCount)
 	}
 }
