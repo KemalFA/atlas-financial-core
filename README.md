@@ -40,6 +40,8 @@ File skrip migrasi SQL tersimpan di direktori `migrations/` pada root proyek:
 - `000001_create_accounts`: Membuat tabel `accounts` dan constraint saldo non-negatif.
 - `000002_update_accounts`: Mengatur default UUID, tipe timestamp with time zone, dan panjang currency.
 - `000003_update_accounts`: Menetapkan constraint `NOT NULL` pada `owner_name` dan `currency`.
+- `000004_create_transfer`: Membuat tabel `transfers` beserta relasi ke `accounts`, constraint `amount > 0`, `account_sender_id != account_receiver_id`, dan unique `idempotency_key`.
+- `000005_update_transfer`: Mengubah tipe kolom `idempotency_key` menjadi `VARCHAR(255)`.
 
 Jalankan perintah berikut dari **root direktori** proyek:
 
@@ -235,6 +237,50 @@ Mengambil seluruh akun yang terdaftar, diurutkan berdasarkan waktu pembuatan.
     }
   ]
   ```
+
+---
+
+### 5. Transfer Dana (`Execute Transfer`)
+
+Melakukan pemindahan saldo secara atomik dan idempoten antar dua rekening dengan mata uang yang sama.
+
+- **URL:** `/transfers`
+- **Method:** `POST`
+- **Header:**
+  - `Content-Type: application/json`
+  - `Idempotency-Key: <unique-key>` (Wajib diisi untuk mencegah transfer duplikat)
+- **Validation Rules:**
+  - `account_sender_id`: Wajib berupa UUID valid.
+  - `account_receiver_id`: Wajib berupa UUID valid dan berbeda dengan `account_sender_id`.
+  - `amount`: Wajib bilangan bulat positif (`> 0`).
+  - `purpose`: Wajib diisi (tidak kosong setelah di-trim) dan maksimal 100 karakter.
+- **Contoh Request:**
+  ```bash
+  curl -i -X POST http://localhost:8080/transfers \
+    -H "Content-Type: application/json" \
+    -H "Idempotency-Key: 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d" \
+    -d '{
+      "account_sender_id": "e4b2d19f-4375-4c07-82ba-b258dc76d299",
+      "account_receiver_id": "c1a93e50-2051-40ff-9076-2679958bc912",
+      "amount": 150000,
+      "purpose": "Pembayaran invoice"
+    }'
+  ```
+- **Response Sukses (`201 Created`):**
+  ```json
+  {
+    "id": "a7c1d8e2-9104-4b22-9f41-1d2e3f4a5b6c",
+    "account_sender_id": "e4b2d19f-4375-4c07-82ba-b258dc76d299",
+    "account_receiver_id": "c1a93e50-2051-40ff-9076-2679958bc912",
+    "amount": 150000,
+    "purpose": "Pembayaran invoice",
+    "created_at": "2026-12-15T06:45:00Z"
+  }
+  ```
+- **Response Error:**
+  - `400 Bad Request` (`VALIDATION_ERROR` / `JSON_ERROR_DECODE`): `Idempotency-Key` kosong, UUID tidak valid, `amount <= 0`, transfer ke rekening yang sama, `purpose` tidak valid, atau JSON malformed.
+  - `404 Not Found` (`NOT_FOUND_ERROR`): Rekening pengirim atau penerima tidak ditemukan.
+  - `409 Conflict` (`CONFLICT_ERROR`): Saldo tidak mencukupi (`insufficient balance`), mata uang berbeda (`currencies not match`), payload berbeda dengan `Idempotency-Key` yang sudah pernah dipakai, atau potensi *balance overflow*.
 
 ---
 

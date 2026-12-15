@@ -17,6 +17,9 @@ var (
 	ErrAmountNotMatch          = errors.New("amount not match")
 	ErrPurposeNotMatch         = errors.New("purpose not match")
 	ErrDuplicateIdempotencyKey = errors.New("duplicate idempotency key")
+	ErrInvalidUUID             = errors.New("invalid UUID")
+	ErrInvalidPurpose          = errors.New("invalid purpose")
+	ErrBalanceOverflow         = errors.New("invalid balance")
 )
 
 type Transfer struct {

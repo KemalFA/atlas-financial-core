@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -20,13 +21,12 @@ type DataRepository struct {
 	db *pgxpool.Pool
 }
 
-//constructor
+// constructor
 func NewRepository(pool *pgxpool.Pool) *DataRepository {
 	return &DataRepository{db: pool}
 }
 
-
-//find idempotency key
+// find idempotency key
 func (r *DataRepository) FindByIdempotencyKey(ctx context.Context, transfer Transfer) (Transfer, error) {
 	query := `SELECT id, account_sender_id, account_receiver_id, amount, purpose, idempotency_key, created_at FROM transfers WHERE idempotency_key = $1`
 	rows, err := r.db.Query(ctx, query, transfer.IdempotencyKey)
@@ -89,6 +89,11 @@ func (r *DataRepository) ExecuteTransfer(ctx context.Context, transfer Transfer)
 		}
 
 		if validate.ID == transfer.AccountReceiverID {
+			space := math.MaxInt64 - validate.Balance
+
+			if transfer.Amount > space {
+				return Transfer{}, ErrBalanceOverflow
+			}
 			receiverCurrencies = validate.Currency
 			receiverBalance = validate.Balance + transfer.Amount
 		}

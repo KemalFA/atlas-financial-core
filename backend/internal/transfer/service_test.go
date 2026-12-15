@@ -3,10 +3,18 @@ package transfer
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+)
+
+const (
+	testSenderID        = "11111111-1111-4111-8111-111111111111"
+	testReceiverID      = "22222222-2222-4222-8222-222222222222"
+	testOtherSenderID   = "33333333-3333-4333-8333-333333333333"
+	testOtherReceiverID = "44444444-4444-4444-8444-444444444444"
 )
 
 type FakeRepository struct {
@@ -61,8 +69,8 @@ func TestExecuteTransferService_Happy(t *testing.T) {
 	dataDummy := FakeRepository{
 		findErr: pgx.ErrNoRows,
 		transferSent: Transfer{
-			AccountSenderID:   "sender-1",
-			AccountReceiverID: "receiver-1",
+			AccountSenderID:   testSenderID,
+			AccountReceiverID: testReceiverID,
 			Amount:            50000,
 			Purpose:           "payment",
 			IdempotencyKey:    "idem-key-1",
@@ -72,8 +80,8 @@ func TestExecuteTransferService_Happy(t *testing.T) {
 
 	serviceTest := NewService(&dataDummy)
 	inputTransfer := Transfer{
-		AccountSenderID:   "sender-1",
-		AccountReceiverID: "receiver-1",
+		AccountSenderID:   testSenderID,
+		AccountReceiverID: testReceiverID,
 		Amount:            50000,
 		Purpose:           "payment",
 		IdempotencyKey:    "idem-key-1",
@@ -114,8 +122,8 @@ func TestExecuteTransferService_IdempotentReplay(t *testing.T) {
 	dataDummy := FakeRepository{
 		transferSent: Transfer{
 			ID:                "existing-transfer-id",
-			AccountSenderID:   "sender-1",
-			AccountReceiverID: "receiver-1",
+			AccountSenderID:   testSenderID,
+			AccountReceiverID: testReceiverID,
 			Amount:            50000,
 			Purpose:           "payment",
 			IdempotencyKey:    "idem-key-1",
@@ -125,8 +133,8 @@ func TestExecuteTransferService_IdempotentReplay(t *testing.T) {
 
 	serviceTest := NewService(&dataDummy)
 	inputTransfer := Transfer{
-		AccountSenderID:   "sender-1",
-		AccountReceiverID: "receiver-1",
+		AccountSenderID:   testSenderID,
+		AccountReceiverID: testReceiverID,
 		Amount:            50000,
 		Purpose:           "payment",
 		IdempotencyKey:    "idem-key-1",
@@ -157,8 +165,8 @@ func TestExecuteTransferService_ConcurrentDuplicateKey(t *testing.T) {
 		executeErr:      ErrDuplicateIdempotencyKey,
 		transferSent: Transfer{
 			ID:                "concurrent-transfer-id",
-			AccountSenderID:   "sender-1",
-			AccountReceiverID: "receiver-1",
+			AccountSenderID:   testSenderID,
+			AccountReceiverID: testReceiverID,
 			Amount:            50000,
 			Purpose:           "payment",
 			IdempotencyKey:    "idem-key-1",
@@ -168,8 +176,8 @@ func TestExecuteTransferService_ConcurrentDuplicateKey(t *testing.T) {
 
 	serviceTest := NewService(&dataDummy)
 	inputTransfer := Transfer{
-		AccountSenderID:   "sender-1",
-		AccountReceiverID: "receiver-1",
+		AccountSenderID:   testSenderID,
+		AccountReceiverID: testReceiverID,
 		Amount:            50000,
 		Purpose:           "payment",
 		IdempotencyKey:    "idem-key-1",
@@ -202,8 +210,8 @@ func TestExecuteTransferService_ConflictPayload(t *testing.T) {
 		{
 			name: "sender id mismatch",
 			input: Transfer{
-				AccountSenderID:   "sender-other",
-				AccountReceiverID: "receiver-1",
+				AccountSenderID:   testOtherSenderID,
+				AccountReceiverID: testReceiverID,
 				Amount:            50000,
 				Purpose:           "payment",
 				IdempotencyKey:    "idem-key-1",
@@ -213,8 +221,8 @@ func TestExecuteTransferService_ConflictPayload(t *testing.T) {
 		{
 			name: "receiver id mismatch",
 			input: Transfer{
-				AccountSenderID:   "sender-1",
-				AccountReceiverID: "receiver-other",
+				AccountSenderID:   testSenderID,
+				AccountReceiverID: testOtherReceiverID,
 				Amount:            50000,
 				Purpose:           "payment",
 				IdempotencyKey:    "idem-key-1",
@@ -224,8 +232,8 @@ func TestExecuteTransferService_ConflictPayload(t *testing.T) {
 		{
 			name: "amount mismatch",
 			input: Transfer{
-				AccountSenderID:   "sender-1",
-				AccountReceiverID: "receiver-1",
+				AccountSenderID:   testSenderID,
+				AccountReceiverID: testReceiverID,
 				Amount:            75000,
 				Purpose:           "payment",
 				IdempotencyKey:    "idem-key-1",
@@ -235,8 +243,8 @@ func TestExecuteTransferService_ConflictPayload(t *testing.T) {
 		{
 			name: "purpose mismatch",
 			input: Transfer{
-				AccountSenderID:   "sender-1",
-				AccountReceiverID: "receiver-1",
+				AccountSenderID:   testSenderID,
+				AccountReceiverID: testReceiverID,
 				Amount:            50000,
 				Purpose:           "different-purpose",
 				IdempotencyKey:    "idem-key-1",
@@ -250,8 +258,8 @@ func TestExecuteTransferService_ConflictPayload(t *testing.T) {
 			dataDummy := FakeRepository{
 				transferSent: Transfer{
 					ID:                "existing-transfer-id",
-					AccountSenderID:   "sender-1",
-					AccountReceiverID: "receiver-1",
+					AccountSenderID:   testSenderID,
+					AccountReceiverID: testReceiverID,
 					Amount:            50000,
 					Purpose:           "payment",
 					IdempotencyKey:    "idem-key-1",
@@ -288,8 +296,8 @@ func TestExecuteTransferService_InsufficientBalance(t *testing.T) {
 
 	serviceTest := NewService(&dataDummy)
 	inputTransfer := Transfer{
-		AccountSenderID:   "sender-1",
-		AccountReceiverID: "receiver-1",
+		AccountSenderID:   testSenderID,
+		AccountReceiverID: testReceiverID,
 		Amount:            500000,
 		Purpose:           "payment",
 		IdempotencyKey:    "idem-key-1",
@@ -314,8 +322,8 @@ func TestExecuteTransferService_SelfTransfer(t *testing.T) {
 
 	serviceTest := NewService(&dataDummy)
 	inputTransfer := Transfer{
-		AccountSenderID:   "sender-1",
-		AccountReceiverID: "sender-1",
+		AccountSenderID:   testSenderID,
+		AccountReceiverID: testSenderID,
 		Amount:            50000,
 		Purpose:           "payment",
 		IdempotencyKey:    "idem-key-1",
@@ -354,8 +362,8 @@ func TestExecuteTransferService_InvalidAmount(t *testing.T) {
 
 			serviceTest := NewService(&dataDummy)
 			inputTransfer := Transfer{
-				AccountSenderID:   "sender-1",
-				AccountReceiverID: "receiver-1",
+				AccountSenderID:   testSenderID,
+				AccountReceiverID: testReceiverID,
 				Amount:            tt.amount,
 				Purpose:           "payment",
 				IdempotencyKey:    "idem-key-1",
@@ -386,8 +394,8 @@ func TestExecuteTransferService_MissingIdempotencyKey(t *testing.T) {
 
 	serviceTest := NewService(&dataDummy)
 	inputTransfer := Transfer{
-		AccountSenderID:   "sender-1",
-		AccountReceiverID: "receiver-1",
+		AccountSenderID:   testSenderID,
+		AccountReceiverID: testReceiverID,
 		Amount:            50000,
 		Purpose:           "payment",
 		IdempotencyKey:    "",
@@ -420,8 +428,8 @@ func TestExecuteTransferService_RepositoryError(t *testing.T) {
 
 	serviceTest := NewService(&dataDummy)
 	inputTransfer := Transfer{
-		AccountSenderID:   "sender-1",
-		AccountReceiverID: "receiver-1",
+		AccountSenderID:   testSenderID,
+		AccountReceiverID: testReceiverID,
 		Amount:            50000,
 		Purpose:           "payment",
 		IdempotencyKey:    "idem-key-1",
@@ -434,5 +442,77 @@ func TestExecuteTransferService_RepositoryError(t *testing.T) {
 
 	if !dataDummy.executeCalled {
 		t.Error("expected repository ExecuteTransfer to be called")
+	}
+}
+
+func TestExecuteTransferService_InvalidUUID(t *testing.T) {
+	tests := []struct {
+		name       string
+		senderID   string
+		receiverID string
+	}{
+		{name: "empty sender id", senderID: "", receiverID: testReceiverID},
+		{name: "malformed sender id", senderID: "not-a-uuid", receiverID: testReceiverID},
+		{name: "empty receiver id", senderID: testSenderID, receiverID: ""},
+		{name: "malformed receiver id", senderID: testSenderID, receiverID: "not-a-uuid"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dataDummy := FakeRepository{}
+			serviceTest := NewService(&dataDummy)
+
+			_, err := serviceTest.ExecuteTransfer(context.Background(), Transfer{
+				AccountSenderID:   tt.senderID,
+				AccountReceiverID: tt.receiverID,
+				Amount:            50000,
+				Purpose:           "payment",
+				IdempotencyKey:    "idem-key-1",
+			})
+			if !errors.Is(err, ErrInvalidUUID) {
+				t.Errorf("expected error %v, got %v", ErrInvalidUUID, err)
+			}
+			if dataDummy.findCalled {
+				t.Error("expected repository FindByIdempotencyKey not to be called")
+			}
+			if dataDummy.executeCalled {
+				t.Error("expected repository ExecuteTransfer not to be called")
+			}
+		})
+	}
+}
+
+func TestExecuteTransferService_InvalidPurpose(t *testing.T) {
+	tests := []struct {
+		name    string
+		purpose string
+	}{
+		{name: "empty purpose", purpose: ""},
+		{name: "whitespace purpose", purpose: "   "},
+		{name: "purpose exceeds 100 chars", purpose: strings.Repeat("a", 101)},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dataDummy := FakeRepository{}
+			serviceTest := NewService(&dataDummy)
+
+			_, err := serviceTest.ExecuteTransfer(context.Background(), Transfer{
+				AccountSenderID:   testSenderID,
+				AccountReceiverID: testReceiverID,
+				Amount:            50000,
+				Purpose:           tt.purpose,
+				IdempotencyKey:    "idem-key-1",
+			})
+			if !errors.Is(err, ErrInvalidPurpose) {
+				t.Errorf("expected error %v, got %v", ErrInvalidPurpose, err)
+			}
+			if dataDummy.findCalled {
+				t.Error("expected repository FindByIdempotencyKey not to be called")
+			}
+			if dataDummy.executeCalled {
+				t.Error("expected repository ExecuteTransfer not to be called")
+			}
+		})
 	}
 }

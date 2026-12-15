@@ -32,6 +32,8 @@ func (h *Handler) ExecuteTransfer(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.Is(err, ErrIdempotencyKeyMissing),
 			errors.Is(err, ErrSameAccountID),
+			errors.Is(err, ErrInvalidUUID),
+			errors.Is(err, ErrInvalidPurpose),
 			errors.Is(err, ErrInvalidAmount):
 			response.ErrorWriter(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 
@@ -40,6 +42,7 @@ func (h *Handler) ExecuteTransfer(w http.ResponseWriter, r *http.Request) {
 			errors.Is(err, ErrReceiverIdNotMatch),
 			errors.Is(err, ErrCurrenciesNotMatch),
 			errors.Is(err, ErrAmountNotMatch),
+			errors.Is(err, ErrBalanceOverflow),
 			errors.Is(err, ErrPurposeNotMatch):
 			response.ErrorWriter(w, http.StatusConflict, "CONFLICT_ERROR", err.Error())
 		case errors.Is(err, ErrAccountNotFound):
