@@ -3,7 +3,9 @@ package transfer
 import (
 	"context"
 	"errors"
+	"strings"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -54,6 +56,23 @@ func (s *Service) FindByIdempotencyKey(ctx context.Context, transfer Transfer) (
 }
 
 func (s *Service) ExecuteTransfer(ctx context.Context, transfer Transfer) (Transfer, error) {
+	trimmedPurpose := strings.TrimSpace(transfer.Purpose)
+	if err := uuid.Validate(transfer.AccountSenderID); err != nil {
+		return Transfer{}, ErrInvalidUUID
+	}
+
+	if err := uuid.Validate(transfer.AccountReceiverID); err != nil {
+		return Transfer{}, ErrInvalidUUID
+	}
+
+	if len(trimmedPurpose) > 100 {
+		return Transfer{}, ErrInvalidPurpose
+	}
+
+	if trimmedPurpose == "" {
+		return Transfer{}, ErrInvalidPurpose
+	}
+
 	data, err := s.FindByIdempotencyKey(ctx, transfer)
 	if err == nil {
 		return data, nil
@@ -68,5 +87,4 @@ func (s *Service) ExecuteTransfer(ctx context.Context, transfer Transfer) (Trans
 	}
 
 	return Transfer{}, err
-
 }
